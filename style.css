@@ -1,0 +1,40 @@
+/* Custom scrollbar for webkit browsers */
+.overflow-auto::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.overflow-auto::-webkit-scrollbar-track {
+    background: #111827; /* gray-900 */
+}
+
+.overflow-auto::-webkit-scrollbar-thumb {
+    background-color: #4b5563; /* gray-600 */
+    border-radius: 4px;
+    border: 2px solid #111827; /* gray-900 */
+}
+
+.overflow-auto::-webkit-scrollbar-thumb:hover {
+    background-color: #6b7280; /* gray-500 */
+}
+
+#output-code {
+    padding: 1rem;
+    white-space: pre-wrap;
+    word-break: break-all;
+    box-sizing: border-box;
+}
+
+#btn-text.hidden,
+#icon-generate.hidden {
+    display: none;
+}
+
+#loader {
+    display: none;
+}
+
+#loader.active {
+    display: block;
+}
+
