@@ -70,39 +70,66 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Show loading state
         setLoading(true);
-        outputCode.textContent = 'Generating your script...';
+        outputCode.textContent = 'Analyzing your request...';
         hljs.highlightElement(outputCode);
 
-
         try {
-            const systemPrompt = `
-You are an expert Tampermonkey script developer. Your task is to generate a complete user script that modifies the websim.com website based on the user's request.
+            // Step 1: Analyze if an image is needed
+            const analysisSystemPrompt = `Analyze the user's request for theming websim.com. Determine if the request requires a custom generated image.
 
-**CONTEXT:**
-Here is a simplified HTML structure of key areas of the websim.com page. Use this to create accurate CSS selectors and JavaScript logic. Note that websim uses TailwindCSS, so many styles are applied via utility classes. The site also has a dark mode, typically triggered by a 'dark' class on a parent element. Your script should respect both light and dark modes if possible by using CSS variables or targeting dark mode selectors like \`.dark .selector\`.
+Respond with a JSON object following this schema, and nothing else:
+{
+  "requires_image": boolean,
+  "image_prompt": string | null
+}
 
-${websimHtmlContext}
+Example:
+User Request: "Use a picture of a forest as the background for the whole page."
+Response:
+{
+  "requires_image": true,
+  "image_prompt": "Enchanted forest background, cinematic lighting, wide angle, photorealistic"
+}`;
 
-**INSTRUCTIONS:**
-1.  Generate a **complete** and **immediately usable** Tampermonkey script.
-2.  **MUST** include the \`// ==UserScript==\` header. Fill in the \`@name\`, \`@namespace\`, \`@version\`, \`@description\`, \`@author\`, and \`@match\` fields. Use \`@match https://websim.com/*\`. The name and description should be derived from the user's prompt.
-3.  For styling changes, the primary method should be to inject a \`<style>\` tag into the document's \`<head>\`. This is clean and effective.
-4.  Write CSS that is specific enough to override existing styles but not so fragile that it breaks easily. Using attributes like \`[aria-label]\` or structural classes is a good strategy.
-5.  Wrap all your main JavaScript logic in an IIFE: \`(function() { 'use strict'; ... })();\` to avoid polluting the global scope.
-6.  The user's request is below. Analyze it and generate the script that best achieves their goal.
-7.  Respond **only** with the raw code for the script. Do not include any explanatory text, greetings, or markdown fences like \`\`\`javascript ... \`\`\` around your code. Just the plain text of the .user.js file.
-`;
-
-            const completion = await websim.chat.completions.create({
+            const analysisCompletion = await websim.chat.completions.create({
                 messages: [
-                    { role: 'system', content: systemPrompt },
+                    { role: 'system', content: analysisSystemPrompt },
+                    { role: 'user', content: userPrompt }
+                ],
+                json: true,
+            });
+
+            const analysisResult = JSON.parse(analysisCompletion.content);
+            let imageUrl = null;
+
+            // Step 2: Generate image if needed
+            if (analysisResult.requires_image && analysisResult.image_prompt) {
+                outputCode.textContent = 'Generating required image...';
+                hljs.highlightElement(outputCode);
+
+                const imageResult = await websim.imageGen({ prompt: analysisResult.image_prompt });
+                imageUrl = imageResult.url;
+
+                if (!imageUrl) {
+                    throw new Error("Image generation failed.");
+                }
+            }
+
+            // Step 3: Generate the script
+            outputCode.textContent = 'Generating your script...';
+            hljs.highlightElement(outputCode);
+
+            const scriptGenSystemPrompt = getScriptGenSystemPrompt(imageUrl);
+
+            const scriptCompletion = await websim.chat.completions.create({
+                messages: [
+                    { role: 'system', content: scriptGenSystemPrompt },
                     { role: 'user', content: userPrompt }
                 ],
             });
 
-            const generatedScript = completion.content;
+            const generatedScript = scriptCompletion.content;
             outputCode.textContent = generatedScript;
             hljs.highlightElement(outputCode);
 
@@ -152,5 +179,34 @@ ${websimHtmlContext}
             generateIcon.classList.remove('hidden');
         }
     }
-});
 
+    function getScriptGenSystemPrompt(imageUrl = null) {
+        let resourcesSection = '';
+        if (imageUrl) {
+            resourcesSection = `
+**RESOURCES:**
+The user's request requires a custom image. You MUST use the following generated image URL for any background images or image elements requested: ${imageUrl}
+Do not use placeholder URLs; use the exact URL provided.
+`;
+        }
+
+        return `
+You are an expert Tampermonkey script developer. Your task is to generate a complete user script that modifies the websim.com website based on the user's request.
+
+**CONTEXT:**
+Here is a simplified HTML structure of key areas of the websim.com page. Use this to create accurate CSS selectors and JavaScript logic. Note that websim uses TailwindCSS, so many styles are applied via utility classes. The site also has a dark mode, typically triggered by a 'dark' class on a parent element. Your script should respect both light and dark modes if possible by using CSS variables or targeting dark mode selectors like \`.dark .selector\`.
+
+${websimHtmlContext}
+${resourcesSection}
+**INSTRUCTIONS:**
+1.  Generate a **complete** and **immediately usable** Tampermonkey script.
+2.  **MUST** include the \`// ==UserScript==\` header. Fill in the \`@name\`, \`@namespace\`, \`@version\`, \`@description\`, \`@author\`, and \`@match\` fields. Use \`@match https://websim.com/*\`. The name and description should be derived from the user's prompt.
+3.  For styling changes, the primary method should be to inject a \`<style>\` tag into the document's \`<head>\`. This is clean and effective.
+4.  Write CSS that is specific enough to override existing styles but not so fragile that it breaks easily. Using attributes like \`[aria-label]\` or structural classes is a good strategy.
+5.  Wrap all your main JavaScript logic in an IIFE: \`(function() { 'use strict'; ... })();\` to avoid polluting the global scope.
+6.  The user's request is below. Analyze it and generate the script that best achieves their goal.
+7.  If an image URL was provided in the RESOURCES section, you must use it.
+8.  Respond **only** with the raw code for the script. Do not include any explanatory text, greetings, or markdown fences like \`\`\`javascript ... \`\`\` around your code. Just the plain text of the .user.js file.
+`;
+    }
+});
